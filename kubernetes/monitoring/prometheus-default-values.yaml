@@ -1416,7 +1416,10 @@ alertmanager:
 grafana:
   enabled: true
   namespaceOverride: ""
-
+  grafana.ini:
+    server:
+      domain: grafana.peter-molnar.net
+      root_url: https://grafana.peter-molnar.net
   ## ForceDeployDatasources Create datasource configmap even if grafana deployment has been disabled
   ##
   forceDeployDatasources: false

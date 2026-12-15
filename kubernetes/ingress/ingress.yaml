@@ -1,0 +1,51 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: homelab
+  namespace: homelab
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - grafana.peter-molnar.net
+      secretName: grafana-tls
+    - hosts:
+        - excalidraw.peter-molnar.net
+      secretName: excalidraw-tls
+    - hosts:
+        - homarr.peter-molnar.net
+      secretName: homarr-tls
+  rules:
+    - host: grafana.peter-molnar.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana-loadbalancer
+                port:
+                  number: 3000
+    - host: excalidraw.peter-molnar.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: excalidraw-loadbalancer
+                port:
+                  number: 3001
+    - host: homarr.peter-molnar.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: homarr-loadbalancer
+                port:
+                  number: 7575

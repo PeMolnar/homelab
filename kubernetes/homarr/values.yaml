@@ -1,0 +1,19 @@
+env:
+  TZ: "Europe/Bratislava"
+database:
+  type: sqlite
+envSecrets:
+  dbEncryption:
+    existingSecret: "db-encryption"
+    key: "db-encryption-key"
+service:
+  enabled: true
+  type: ClusterIP
+persistence:
+  homarrDatabase:
+    ebabled: true
+    storageClassName: "local-path"
+    accessMode: "ReadWriteOnce"
+    size: "1Gi"
+ingress:
+  enabled: true
