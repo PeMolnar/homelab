@@ -6,25 +6,24 @@ read-only from the Synology NAS over NFS.
 
 Public URL: https://jellyfin.peter-molnar.net
 
+Jellyfin's Ingress is deliberately defined in the shared
+`kubernetes/ingress/ingress.yaml` alongside Grafana, Excalidraw, and Homarr.
+The shared Ingress uses the Traefik controller bundled with k3s.
+
 ## Before applying
 
-### 1. Check Traefik
+### 1. Confirm Traefik
 
-This Ingress intentionally uses the `traefik` IngressClass. k3s normally
-installs Traefik in `kube-system`. Confirm it is present and exposes HTTPS:
+The existing k3s Traefik controller should be running in `kube-system`:
 
 ```bash
 kubectl get ingressclass
+kubectl -n kube-system get pods -l app.kubernetes.io/name=traefik
 kubectl -n kube-system get svc traefik
 ```
 
-The IngressClass list must contain `traefik`, and the Traefik service must
-accept HTTPS on port 443. Do not apply the Jellyfin Ingress if that class is
-missing; inspect the installed controller first.
-
-The repository's existing Ingress uses the `nginx` class. It is not changed by
-this addition. The Kubernetes Ingress NGINX project was retired in March 2026,
-so this new public service uses the k3s Traefik controller instead.
+The IngressClass named `traefik` must exist and the Traefik Service must
+expose ports 80 and 443.
 
 ### 2. Prepare NFS on Synology DSM
 
@@ -34,17 +33,16 @@ so this new public service uses the k3s Traefik controller instead.
 4. Open **Control Panel → Shared Folder → media → Edit → NFS Permissions**.
 5. Add an NFS rule for the LAN IP of every Kubernetes node that may run this
    pod. Set **Privilege: Read only** and **Security: sys**.
-6. Use **Squash: No mapping** (do not map clients to admin). Ensure the media
-   files and directories grant read/traverse permission to UID/GID 1000, which
-   this Deployment uses.
+6. Ensure the media files and directories grant read/traverse permission to
+   UID/GID 1000, which this Deployment uses. Do not map all users to admin.
 7. Allow NFS from the Kubernetes node IPs in the Synology firewall.
 
 The NFS export path shown by DSM is commonly `/volume1/media`, but use the
 actual path displayed by your NAS.
 
-### 3. Install the NFS client tools on Fedora Atomic
+### 3. Install NFS client tools on Fedora Atomic
 
-Kubernetes' NFS volume support requires the NFS client utilities on the node:
+Kubernetes' NFS volume support requires NFS client utilities on the node:
 
 ```bash
 sudo rpm-ostree install nfs-utils
@@ -53,7 +51,7 @@ sudo systemctl reboot
 
 ### 4. Set the NAS address and export path
 
-Edit `storage.yaml` and replace both placeholders:
+Edit `kubernetes/jellyfin/storage.yaml` and replace:
 
 - `REPLACE_WITH_SYNOLOGY_IP`: the Synology's reserved LAN IP.
 - `/volume1/REPLACE_WITH_SHARED_FOLDER`: the actual NFS export path.
@@ -65,15 +63,14 @@ or limit storage on the NAS.
 
 ### 5. Check the existing certificate issuer
 
-This Ingress reuses the repository's existing `letsencrypt-prod` ClusterIssuer.
-That ClusterIssuer already refers to the Cloudflare DNS API token Secret; no
-new Cloudflare token or cert-manager installation is required.
-
-Check that it is ready:
+Jellyfin reuses the repository's existing `letsencrypt-prod` ClusterIssuer,
+which uses Cloudflare DNS-01 validation:
 
 ```bash
 kubectl get clusterissuer letsencrypt-prod
 ```
+
+It should report `Ready=True`.
 
 ## Deploy
 
@@ -81,16 +78,20 @@ From the repository root:
 
 ```bash
 kubectl apply -k kubernetes/jellyfin/
+kubectl apply -f kubernetes/ingress/ingress.yaml
+
 kubectl -n homelab rollout status deployment/jellyfin
-kubectl -n homelab get pods,pvc,svc
+kubectl -n homelab get pods,pvc,svc,ingress
 kubectl get pv jellyfin-media
-kubectl -n homelab get ingress jellyfin
 kubectl -n homelab get certificate jellyfin-tls
 ```
 
+The central Ingress routes all homelab hostnames through Traefik. Do not create
+a second Jellyfin Ingress.
+
 If the media PVC remains Pending or the pod reports a mount error, check the
 NFS server IP/export path, NFS permissions, Synology firewall, and NFS client
-utilities on the k3s node:
+utilities:
 
 ```bash
 kubectl -n homelab describe pvc jellyfin-media
@@ -100,26 +101,29 @@ kubectl -n homelab logs deployment/jellyfin
 
 ## Cloudflare DNS and Telekom router
 
-This hostname must bypass the public Cloudflare proxy for video streaming:
+For video streaming, Jellyfin must bypass Cloudflare's public proxy:
 
-1. In Cloudflare DNS, create an `A` record named `jellyfin` pointing to the
+1. Create a Cloudflare DNS `A` record named `jellyfin` pointing to the
    Telekom public IPv4 address.
 2. Set **Proxy status: DNS only** (grey cloud), not Proxied.
-3. Do not publish this hostname as a public Cloudflare Tunnel application.
-   The other existing Tunnel hostnames can remain unchanged.
+3. Do not publish Jellyfin as a public Cloudflare Tunnel hostname.
 4. Reserve the k3s node's LAN IP in the Telekom router.
-5. Forward **TCP 443** from the Internet to the LAN IP/HTTPS listener of the
-   Traefik service. Confirm the Traefik Service address first with
-   `kubectl -n kube-system get svc traefik -o wide`.
-6. Do not forward Jellyfin's port 8096. Port 80 is not needed for certificate
-   issuance because the existing ClusterIssuer uses Cloudflare DNS-01.
+5. Forward TCP 443 to the Traefik HTTPS listener. The Traefik Service currently
+   has port 443; verify its external address before configuring the router.
+6. Do not forward Jellyfin port 8096. Port 80 is not needed for certificate
+   issuance because cert-manager uses Cloudflare DNS-01.
 
-If the Telekom public IPv4 changes, the DNS A record must be updated (for
-example, by a Cloudflare DDNS updater).
+If Telekom changes your public IPv4, update the Cloudflare A record using a
+DDNS updater.
+
+Your existing three Cloudflare Tunnel applications can continue using their
+current tunnel. Their origins must point at Traefik if they currently point
+at the old NGINX controller. Check and update those origins in Cloudflare Zero
+Trust before uninstalling NGINX.
 
 ## First-run setup
 
-For the initial setup, you can port-forward locally:
+For initial setup, use a local port-forward:
 
 ```bash
 kubectl -n homelab port-forward svc/jellyfin 8096:8096
@@ -128,7 +132,7 @@ kubectl -n homelab port-forward svc/jellyfin 8096:8096
 Open http://127.0.0.1:8096 and complete the setup wizard:
 
 - Create a strong administrator account.
-- Add libraries with these container paths:
+- Add libraries:
   - Movies: `/media/movies`
   - TV shows: `/media/tv`
   - Music: `/media/music`
@@ -138,21 +142,20 @@ Open http://127.0.0.1:8096 and complete the setup wizard:
 Jellyfin has its own login and user database. Do not share the administrator
 account. Keep anonymous access disabled.
 
-After DNS, router forwarding, and the certificate are ready, use
+After DNS, router forwarding, and the certificate are ready, connect using
 https://jellyfin.peter-molnar.net in the Jellyfin apps on TVs, phones, and PCs.
 
 ## Reverse-proxy client IPs
 
-Jellyfin should trust only the actual Traefik proxy address(es). After Traefik
-is running, find its pod IP:
+Jellyfin should trust only the actual Traefik proxy address(es). Find Traefik
+pod IPs with:
 
 ```bash
 kubectl -n kube-system get pods -o wide | grep traefik
 ```
 
-In Jellyfin Dashboard → Networking → Known Proxies, add the Traefik pod IP
-(or stable proxy address used by your cluster). This lets Jellyfin safely
-interpret forwarded client IP and HTTPS headers. Do not trust all proxy sources.
+In Jellyfin Dashboard → Networking → Known Proxies, add the actual Traefik
+proxy address(es). Do not trust all proxy sources.
 
 ## Storage layout
 
@@ -165,6 +168,6 @@ The media remains on the NAS.
 
 ## Updating
 
-The Deployment uses the official `jellyfin/jellyfin:12.1` image tag. Review
-Jellyfin release notes before moving to a new major version because major
-upgrades can include database migrations. Back up `/config` before upgrades.
+The Deployment uses the official `jellyfin/jellyfin:12.4` image tag. Review
+release notes before moving to a new major version and back up `/config`
+before upgrades.
