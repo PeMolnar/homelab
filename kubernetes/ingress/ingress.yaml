@@ -5,9 +5,10 @@ metadata:
   namespace: homelab
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
-    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   tls:
     - hosts:
         - grafana.peter-molnar.net
@@ -18,6 +19,9 @@ spec:
     - hosts:
         - homarr.peter-molnar.net
       secretName: homarr-tls
+    - hosts:
+        - jellyfin.peter-molnar.net
+      secretName: jellyfin-tls
   rules:
     - host: grafana.peter-molnar.net
       http:
@@ -49,3 +53,13 @@ spec:
                 name: homarr-loadbalancer
                 port:
                   number: 7575
+    - host: jellyfin.peter-molnar.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: jellyfin
+                port:
+                  number: 8096
