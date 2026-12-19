@@ -1,0 +1,50 @@
+# Synology NFS media storage.
+#
+# BEFORE APPLYING:
+#   Replace REPLACE_WITH_SYNOLOGY_IP with the NAS LAN IP address.
+#   Replace /volume1/REPLACE_WITH_SHARED_FOLDER with the exact NFS export path
+#   shown in DSM for the media shared folder.
+#
+# This is a static NFS PV. Its 1Ti capacity is a Kubernetes matching value;
+# it does not reserve space or enforce a quota on the Synology volume.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-media
+  labels:
+    app.kubernetes.io/name: jellyfin
+    app.kubernetes.io/component: media
+spec:
+  capacity:
+    storage: 1Ti
+  volumeMode: Filesystem
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.1
+    - hard
+    - timeo=600
+    - retrans=2
+  nfs:
+    server: REPLACE_WITH_SYNOLOGY_IP
+    path: /volume1/REPLACE_WITH_SHARED_FOLDER
+    readOnly: true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-media
+  namespace: homelab
+  labels:
+    app.kubernetes.io/name: jellyfin
+    app.kubernetes.io/component: media
+spec:
+  accessModes:
+    - ReadOnlyMany
+  volumeName: jellyfin-media
+  storageClassName: ""
+  resources:
+    requests:
+      storage: 1Ti

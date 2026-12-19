@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jellyfin
+  namespace: homelab
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  # Use the Traefik controller bundled with k3s for this new public service.
+  # The existing nginx-class Ingress resources are left unchanged.
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - jellyfin.peter-molnar.net
+      secretName: jellyfin-tls
+  rules:
+    - host: jellyfin.peter-molnar.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: jellyfin
+                port:
+                  number: 8096
